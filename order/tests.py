@@ -362,3 +362,41 @@ class ResendUndeliveredEmailsCommandTest(TestCase):
         self._call(dry_run=True)
         log.refresh_from_db()
         self.assertIsNone(log.resent_at)
+
+
+class ThanksPagePixelTest(TestCase):
+    """Regression coverage for the Meta Pixel Purchase event on the order
+    confirmation page (order/templates/thanks.html)."""
+
+    def setUp(self):
+        self.user = User.objects.create_user('pixeluser', 'pixel@test.com', 'pixelpassword')
+        self.client.login(username='pixeluser', password='pixelpassword')
+
+        event = baker.make('event.Event', description="foo", available=False)
+        event_ticket = baker.make('event.Ticket', event=event, quantity=10, price=100)
+        self.order = baker.make('order.Order', emailAddress="pixel@test.com", total=Decimal('150.00'))
+
+        with self.settings(EVENTLINEZ_FEE=0.10):
+            order_item = OrderItem(event_ticket=event_ticket, quantity=1,
+                                    unit_price=150, amount=150, fee=15, order=self.order)
+            order_item.save()
+
+        self.ticket = Ticket.objects.get(order_item=order_item)
+
+    @override_settings(PROD=True)
+    def test_purchase_event_fires_with_order_value_and_ticket_ids(self):
+        response = self.client.get(reverse('order:thanks', args=[self.order.id]))
+
+        self.assertEqual(200, response.status_code)
+        self.assertContains(response, "fbq('track', 'Purchase'")
+        self.assertContains(response, "value: 150.00")
+        self.assertContains(response, "currency: 'USD'")
+        self.assertContains(response, f"'{self.ticket.id}'")
+        self.assertContains(response, f"eventID: 'order_{self.order.id}'")
+
+    @override_settings(PROD=False)
+    def test_purchase_event_absent_outside_prod(self):
+        response = self.client.get(reverse('order:thanks', args=[self.order.id]))
+
+        self.assertEqual(200, response.status_code)
+        self.assertNotContains(response, "fbq('track', 'Purchase'")

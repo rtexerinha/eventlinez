@@ -205,6 +205,39 @@ class CardDetailViewTest(TestCase):
         # self.assertEqual(Decimal('67.20'), response.context['total'])
 
 
+class CartPagePixelTest(TestCase):
+    """Regression coverage for the Meta Pixel InitiateCheckout event on the
+    cart page (cart/templates/cart.html)."""
+
+    def setUp(self):
+        # No image kwarg: baking one via a tempfile outside MEDIA_ROOT trips
+        # imagekit's SuspiciousFileOperation during thumbnail rendering in tests.
+        event = baker.make(Event, description="foo")
+        self.pista = baker.make(Ticket, event=event, quantity=40, price=10)
+        self.user = User.objects.create_user('pixelcartuser', 'pixelcart@test.com', 'pixelpassword')
+        self.client.login(username='pixelcartuser', password='pixelpassword')
+
+        payload = {
+            "promo_code": None,
+            "tickets": [{"id": self.pista.id, "quantity": 1}],
+        }
+        self.client.post(reverse('cart:add_cart'), payload, 'application/json')
+
+    @override_settings(PROD=True)
+    def test_initiate_checkout_event_fires_when_cart_has_items(self):
+        response = self.client.get(reverse("cart:detail"))
+
+        self.assertEqual(200, response.status_code)
+        self.assertContains(response, "fbq('track', 'InitiateCheckout')")
+
+    @override_settings(PROD=False)
+    def test_initiate_checkout_event_absent_outside_prod(self):
+        response = self.client.get(reverse("cart:detail"))
+
+        self.assertEqual(200, response.status_code)
+        self.assertNotContains(response, "fbq('track', 'InitiateCheckout')")
+
+
 class CardRemoveItemViewTest(TestCase):
 
     def setUp(self):

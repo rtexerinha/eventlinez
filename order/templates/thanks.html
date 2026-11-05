@@ -219,6 +219,21 @@
 {% endblock %}
 
 {% block content %}
+
+{% if PROD and customer_order %}
+<script>
+    if (typeof fbq === 'function') {
+        fbq('track', 'Purchase', {
+            value: {{ customer_order.total|floatformat:2 }},
+            currency: 'USD',
+            content_type: 'product',
+            content_ids: [{% for ticket in tickets %}'{{ ticket.id }}'{% if not forloop.last %},{% endif %}{% endfor %}],
+            num_items: {{ tickets.count|default:0 }}
+        }, {eventID: 'order_{{ customer_order.id }}'});
+    }
+</script>
+{% endif %}
+
 <section class="container" style="min-height: 70vh;">
 
     <!-- Confirmation -->
