@@ -677,3 +677,181 @@ class CartItemsSnapshotMetadataTest(TestCase):
         self.assertIn('cart_items_json', metadata)
         parsed = json.loads(metadata['cart_items_json'])
         self.assertEqual(parsed, [{'t': ticket.id, 'q': 2, 'v': None, 'p': None}])
+
+
+class CartUserAssociationTest(TestCase):
+    """Regression coverage for issue #67: associate session Cart with User."""
+
+    def setUp(self):
+        event = baker.make(Event, description="foo")
+        self.ticket = baker.make(Ticket, event=event, quantity=20, price=25)
+        self.user = User.objects.create_user(
+            username='buyer@example.com',
+            email='buyer@example.com',
+            password='strongpassword123',
+        )
+        self.customer = baker.make(
+            'customer.Customer',
+            user=self.user,
+            email='buyer@example.com',
+            first_name='Buyer',
+            last_name='User',
+        )
+        self.promoter_user = User.objects.create_user(
+            username='promoter@example.com',
+            email='promoter@example.com',
+            password='strongpassword123',
+        )
+        self.promoter = baker.make(
+            'event.Promoter',
+            user=self.promoter_user,
+            email='promoter@example.com',
+            name='Promoter User',
+        )
+
+    def _add_ticket(self, quantity=1):
+        payload = json.dumps({'tickets': [{'id': self.ticket.id, 'quantity': quantity}]})
+        return self.client.post(reverse('cart:add_cart'), payload, content_type='application/json')
+
+    def test_anonymous_cart_has_no_user(self):
+        response = self._add_ticket()
+        self.assertEqual(response.status_code, 201)
+        cart = Cart.objects.get(id=response.json()['cart_id'])
+        self.assertIsNone(cart.user)
+
+    def test_authenticated_cart_add_associates_user(self):
+        self.client.login(username='buyer@example.com', password='strongpassword123')
+        response = self._add_ticket()
+        self.assertEqual(response.status_code, 201)
+        cart = Cart.objects.get(id=response.json()['cart_id'])
+        self.assertEqual(cart.user, self.user)
+
+    def test_customer_signin_associates_session_cart_with_user(self):
+        add_response = self._add_ticket(quantity=2)
+        self.assertEqual(add_response.status_code, 201)
+        cart_pk = add_response.json()['cart_id']
+
+        signin_response = self.client.post(reverse('signin'), {
+            'username': 'buyer@example.com',
+            'password': 'strongpassword123',
+        })
+        self.assertEqual(signin_response.status_code, 302)
+
+        cart = Cart.objects.get(id=cart_pk)
+        self.assertEqual(cart.user, self.user)
+        self.assertEqual(cart.cart_id, self.client.session.session_key)
+
+        detail_response = self.client.get(reverse('cart:detail'))
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertEqual(detail_response.context['cart_items'].count(), 1)
+
+    def test_customer_signup_associates_session_cart_with_user(self):
+        add_response = self._add_ticket(quantity=1)
+        self.assertEqual(add_response.status_code, 201)
+        cart_pk = add_response.json()['cart_id']
+
+        signup_response = self.client.post(reverse('signup'), {
+            'first_name': 'New',
+            'last_name': 'Customer',
+            'address': '123 Main St',
+            'cellphone': '5551234567',
+            'city': 'San Diego',
+            'zip': '92101',
+            'email': 'newcustomer@example.com',
+            'password1': 'strongpassword123',
+            'password2': 'strongpassword123',
+            'terms_confirmed': True,
+        })
+        self.assertEqual(signup_response.status_code, 302)
+
+        new_user = User.objects.get(username='newcustomer@example.com')
+        cart = Cart.objects.get(id=cart_pk)
+        self.assertEqual(cart.user, new_user)
+        self.assertEqual(cart.cart_id, self.client.session.session_key)
+
+        detail_response = self.client.get(reverse('cart:detail'))
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertEqual(detail_response.context['cart_items'].count(), 1)
+
+    def test_promoter_signin_associates_session_cart_with_user(self):
+        add_response = self._add_ticket(quantity=1)
+        self.assertEqual(add_response.status_code, 201)
+        cart_pk = add_response.json()['cart_id']
+
+        signin_response = self.client.post(reverse('promoter:signin_promoter'), {
+            'username': 'promoter@example.com',
+            'password': 'strongpassword123',
+        })
+        self.assertEqual(signin_response.status_code, 302)
+
+        cart = Cart.objects.get(id=cart_pk)
+        self.assertEqual(cart.user, self.promoter_user)
+        self.assertEqual(cart.cart_id, self.client.session.session_key)
+
+    def test_promoter_signup_associates_session_cart_with_user(self):
+        add_response = self._add_ticket(quantity=1)
+        self.assertEqual(add_response.status_code, 201)
+        cart_pk = add_response.json()['cart_id']
+
+        signup_response = self.client.post(reverse('promoter:signup_promoter'), {
+            'name': 'New Promoter',
+            'email': 'newpromoter@example.com',
+            'address': '456 Market St',
+            'city': 'Los Angeles',
+            'zip': '90001',
+            'social_security': '',
+            'phone': '5559876543',
+            'password1': 'strongpassword123',
+            'password2': 'strongpassword123',
+        })
+        self.assertEqual(signup_response.status_code, 302)
+
+        new_user = User.objects.get(username='newpromoter@example.com')
+        cart = Cart.objects.get(id=cart_pk)
+        self.assertEqual(cart.user, new_user)
+        self.assertEqual(cart.cart_id, self.client.session.session_key)
+
+    def test_signin_without_cart_does_not_create_cart(self):
+        Cart.objects.all().delete()
+        signin_response = self.client.post(reverse('signin'), {
+            'username': 'buyer@example.com',
+            'password': 'strongpassword123',
+        })
+        self.assertEqual(signin_response.status_code, 302)
+        self.assertEqual(Cart.objects.count(), 0)
+
+    def test_different_user_login_does_not_steal_existing_user_cart(self):
+        other_user = User.objects.create_user(
+            username='other@example.com',
+            email='other@example.com',
+            password='strongpassword123',
+        )
+        add_response = self._add_ticket()
+        cart_pk = add_response.json()['cart_id']
+
+        # First user logs in and claims the session cart
+        self.client.post(reverse('signin'), {
+            'username': 'buyer@example.com',
+            'password': 'strongpassword123',
+        })
+        cart = Cart.objects.get(id=cart_pk)
+        self.assertEqual(cart.user, self.user)
+
+        # Second user logs in on the same client without logging out first
+        self.client.post(reverse('signin'), {
+            'username': 'other@example.com',
+            'password': 'strongpassword123',
+        })
+        cart.refresh_from_db()
+        self.assertEqual(cart.user, self.user)
+
+    def test_checkout_associates_user_if_cart_user_missing(self):
+        self.client.login(username='buyer@example.com', password='strongpassword123')
+        add_response = self._add_ticket()
+        cart = Cart.objects.get(id=add_response.json()['cart_id'])
+        Cart.objects.filter(id=cart.id).update(user=None)
+
+        self.client.post(reverse('cart:checkout'), content_type='application/json')
+        cart.refresh_from_db()
+        self.assertEqual(cart.user, self.user)
+

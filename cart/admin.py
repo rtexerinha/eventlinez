@@ -152,8 +152,8 @@ class AbandonedCartAdmin(admin.ModelAdmin):
 
 @admin.register(Cart)
 class CartAdmin(admin.ModelAdmin):
-    list_display = ['cart_id', 'date_added', 'total_amount_display', 'items_count_display']
-    search_fields = ['cart_id']
+    list_display = ['cart_id', 'user', 'date_added', 'total_amount_display', 'items_count_display']
+    search_fields = ['cart_id', 'user__username', 'user__email']
     readonly_fields = ['date_added']
     
     def total_amount_display(self, obj):

@@ -11,6 +11,7 @@ from django.db.models import Sum, Count, Q, F, Case, When, DecimalField
 from datetime import datetime, timedelta
 from decimal import Decimal
 
+from cart.utils import preserve_session_cart_key
 from customer.forms import SignUpFormPromoter, SignInPromoterForm
 from event.forms import PromoterForm, ResetPasswordForm, VendorForm
 from event.models import Promoter, Event
@@ -91,6 +92,7 @@ def signup_view_promoter(request):
             username = form.cleaned_data.get('email')
             raw_password = form.cleaned_data.get('password1')
             user = authenticate(username=username, password=raw_password)
+            preserve_session_cart_key(request)
             login(request, user)
             # return redirect('promoter:events_promoter')
             return redirect('promoter:payment_list')
@@ -108,6 +110,7 @@ def signin_view_promoter(request):
             password = request.POST['password']
             promoter = authenticate(username=username, password=password)
             if promoter is not None:
+                preserve_session_cart_key(request)
                 login(request, promoter)
                 return redirect('promoter:promoter_dashboard')  # Use namespaced URL
             else:

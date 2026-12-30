@@ -6,6 +6,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.core.paginator import Paginator
 
 from cart.models import Cart, CartItem
+from cart.utils import preserve_session_cart_key
 from cart.views import _cart_id
 from ticket.models import Ticket
 from .forms import SignUpForm, SignInForm, CustomerForm, UserForm, \
@@ -27,6 +28,7 @@ def signup_view(request):
             username = form.cleaned_data['email']
             password = form.cleaned_data['password1']
             user_auth = authenticate(username=username, password=password)
+            preserve_session_cart_key(request)
             login(request, user_auth)
             if request.COOKIES.get('backpage') is not None:
                 pageback = request.COOKIES['backpage']
@@ -45,6 +47,7 @@ def signin_view(request):
             password = request.POST['password']
             customer = authenticate(username=username, password=password)
             if customer is not None:
+                preserve_session_cart_key(request)
                 login(request, customer)
                 if request.COOKIES.get('backpage') is not None:
                     pageback = request.COOKIES['backpage']
