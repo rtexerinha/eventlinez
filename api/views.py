@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from cart.models import Cart, CartItem
+from cart.utils import bind_cart_user
 from event.models import Category, Event, Ticket as EventTicket
 from order.models import Order
 from ticket.models import Ticket
@@ -38,7 +39,11 @@ logger = logging.getLogger(__name__)
 def _get_or_create_api_cart(customer):
     """Stable cart per customer for the mobile API (no session needed)."""
     cart_id = f"api_customer_{customer.id}"
-    cart, _ = Cart.objects.get_or_create(cart_id=cart_id)
+    cart, _ = Cart.objects.get_or_create(
+        cart_id=cart_id,
+        defaults={'user': customer.user},
+    )
+    bind_cart_user(cart, customer.user)
     return cart
 
 

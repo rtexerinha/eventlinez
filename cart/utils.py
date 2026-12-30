@@ -2,6 +2,60 @@ from django.utils import timezone
 from django.contrib.auth.models import User
 from .models import Cart, CartItem, AbandonedCart, AbandonedCartItem
 
+CART_SESSION_KEY = '_cart_id'
+
+
+def bind_cart_user(cart, user):
+    """Associate an unowned Cart with an authenticated User."""
+    if cart is not None and user is not None and user.is_authenticated and cart.user_id is None:
+        cart.user = user
+        cart.save(update_fields=['user'])
+
+
+def preserve_session_cart_key(request):
+    """Store the current session key before Django cycles it on login."""
+    if not request or not hasattr(request, 'session'):
+        return None
+    if CART_SESSION_KEY not in request.session and request.session.session_key:
+        request.session[CART_SESSION_KEY] = request.session.session_key
+    return request.session.get(CART_SESSION_KEY)
+
+
+def associate_session_cart_with_user(request, user):
+    """Associate an anonymous session cart with the user upon login or signup."""
+    if not request or not hasattr(request, 'session') or not user or not user.is_authenticated:
+        return None
+
+    old_cart_id = request.session.get(CART_SESSION_KEY) or request.session.session_key
+    if not old_cart_id:
+        return None
+
+    cart = Cart.objects.filter(cart_id=old_cart_id).first()
+    if cart is None:
+        return None
+
+    if cart.user_id is not None and cart.user_id != user.id:
+        return None
+
+    new_cart_id = request.session.session_key
+    update_fields = []
+    if cart.user_id is None:
+        cart.user = user
+        update_fields.append('user')
+
+    if new_cart_id and cart.cart_id != new_cart_id:
+        if not Cart.objects.filter(cart_id=new_cart_id).exists():
+            cart.cart_id = new_cart_id
+            update_fields.append('cart_id')
+            request.session[CART_SESSION_KEY] = new_cart_id
+        else:
+            request.session[CART_SESSION_KEY] = cart.cart_id
+
+    if update_fields:
+        cart.save(update_fields=update_fields)
+
+    return cart
+
 
 def track_cart_abandonment(cart_id, user=None, email=None):
     """

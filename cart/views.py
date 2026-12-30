@@ -14,7 +14,7 @@ from django.db import transaction
 from event.models import Ticket
 from promoter.models import Vendor, PromoCode, PromoCodeUsage
 from .models import Cart, CartItem
-from .utils import track_cart_abandonment, mark_cart_converted
+from .utils import CART_SESSION_KEY, bind_cart_user, track_cart_abandonment, mark_cart_converted
 from django.conf import settings
 
 from django.contrib import messages 
@@ -68,7 +68,9 @@ def _cart_id(request):
             return None
         if not request.session.session_key:
             request.session.create()
-        return request.session.session_key
+        if CART_SESSION_KEY not in request.session:
+            request.session[CART_SESSION_KEY] = request.session.session_key
+        return request.session[CART_SESSION_KEY]
     except Exception:
         # Return a fallback cart ID if session fails
         return f"fallback_{request.META.get('REMOTE_ADDR', 'unknown')}"
@@ -134,10 +136,13 @@ def cart_add(request):
             request.session.create()
         
         cart_id = _cart_id(request)
-        cart, created = Cart.objects.get_or_create(cart_id=cart_id)
+        cart, created = Cart.objects.get_or_create(
+            cart_id=cart_id,
+            defaults={'user': request.user if request.user.is_authenticated else None},
+        )
+        bind_cart_user(cart, request.user)
         
         if created:
-            cart.save()
             logger.info(f"Created new cart with ID: {cart_id}")
 
         try:
@@ -265,6 +270,7 @@ def change_quantity(request, item_id, operation):
 def cart_detail(request, cart_items=None):
     try:
         cart = Cart.objects.get(cart_id=_cart_id(request))
+        bind_cart_user(cart, request.user)
 
         if cart.is_expired():
             cart.clear_items()
@@ -496,6 +502,8 @@ def checkout(request):
         cart = Cart.objects.get(cart_id=_cart_id(request))
     except Cart.DoesNotExist:
         return JsonResponse({'error': 'Cart not found. Please add items to your cart first.'}, status=400)
+
+    bind_cart_user(cart, request.user)
 
     items = CartItem.objects.filter(cart=cart, active=True)
 

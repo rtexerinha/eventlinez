@@ -16,6 +16,7 @@ class Cart(models.Model):
 	RESERVATION_MINUTES = 5
 
 	cart_id = models.CharField(max_length=250, blank=True)
+	user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='carts')
 	date_added = models.DateField(auto_now_add=True)
 	applied_promo_code = models.CharField(max_length=20, null=True, blank=True)
 	promo_discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
